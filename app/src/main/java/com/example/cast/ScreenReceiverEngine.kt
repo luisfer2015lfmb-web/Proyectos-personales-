@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -40,7 +41,10 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class ScreenReceiverEngine(context: Context) {
 
-    private val nsdManager = NsdDiscoveryManager(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val nsdManager = NsdDiscoveryManager(appContext)
+    private val wifiManager = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+    private var wifiLock: WifiManager.WifiLock? = null
     private var scope: CoroutineScope? = null
     private var serverJob: Job? = null
     private var serverSocket: ServerSocket? = null
@@ -87,6 +91,12 @@ class ScreenReceiverEngine(context: Context) {
     private val framesInWindow = AtomicInteger(0)
     private val bytesInWindow = AtomicLong(0)
 
+    @Volatile
+    private var nsdRegistered = false
+
+    @Volatile
+    private var nsdErrorCode: Int? = null
+
     fun setMuted(muted: Boolean) {
         isMuted.set(muted)
     }
@@ -100,6 +110,7 @@ class ScreenReceiverEngine(context: Context) {
 
         val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = engineScope
+        acquireWifiLock()
 
         serverJob = engineScope.launch {
             var socket: ServerSocket? = null
@@ -107,21 +118,18 @@ class ScreenReceiverEngine(context: Context) {
                 socket = ServerSocket().apply {
                     reuseAddress = true
                     try {
-                        bind(InetSocketAddress(port))
-                    } catch (_: Exception) {
-                        bind(InetSocketAddress(0))
+                        bind(InetSocketAddress(port), 8)
+                    } catch (bindEx: Exception) {
+                        Log.w(TAG, "Port $port busy, falling back to ephemeral port", bindEx)
+                        bind(InetSocketAddress(0), 8)
                     }
                 }
                 serverSocket = socket
                 val boundPort = socket.localPort
                 listeningPort = boundPort
                 val localIp = NetworkUtils.getLocalIpv4Address()
-
-                nsdManager.registerReceiver(
-                    displayName = deviceName,
-                    port = boundPort,
-                    requiresPin = activePin != null,
-                )
+                nsdRegistered = false
+                nsdErrorCode = null
 
                 CastSessionRepository.updateReceiverState(
                     ReceiverState.Listening(
@@ -129,7 +137,31 @@ class ScreenReceiverEngine(context: Context) {
                         port = boundPort,
                         deviceName = deviceName,
                         pin = activePin,
+                        nsdRegistered = false,
+                        nsdErrorCode = null,
                     )
+                )
+
+                nsdManager.registerReceiver(
+                    displayName = deviceName,
+                    port = boundPort,
+                    requiresPin = activePin != null,
+                    onRegistrationResult = { registered, errorCode ->
+                        nsdRegistered = registered
+                        nsdErrorCode = errorCode
+                        if (isRunning.get() && clientSocket == null) {
+                            CastSessionRepository.updateReceiverState(
+                                ReceiverState.Listening(
+                                    localIp = NetworkUtils.getLocalIpv4Address(),
+                                    port = boundPort,
+                                    deviceName = deviceName,
+                                    pin = activePin,
+                                    nsdRegistered = registered,
+                                    nsdErrorCode = errorCode,
+                                )
+                            )
+                        }
+                    },
                 )
 
                 while (isActive && isRunning.get()) {
@@ -146,6 +178,8 @@ class ScreenReceiverEngine(context: Context) {
                                 port = boundPort,
                                 deviceName = deviceName,
                                 pin = activePin,
+                                nsdRegistered = nsdRegistered,
+                                nsdErrorCode = nsdErrorCode,
                             )
                         )
                     }
@@ -232,7 +266,40 @@ class ScreenReceiverEngine(context: Context) {
         scope?.cancel()
         scope = null
         latestConfigPacket = null
+        nsdRegistered = false
+        nsdErrorCode = null
+        releaseWifiLock()
         CastSessionRepository.updateReceiverState(ReceiverState.Stopped)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun acquireWifiLock() {
+        try {
+            if (wifiLock == null) {
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wifiManager?.createWifiLock(mode, "mirracast:receiver")?.apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wifiLock?.isHeld == false) {
+                wifiLock?.acquire()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "WifiLock unavailable", e)
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            if (wifiLock?.isHeld == true) {
+                wifiLock?.release()
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun handleClient(socket: Socket) {

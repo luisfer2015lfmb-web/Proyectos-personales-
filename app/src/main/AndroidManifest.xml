@@ -12,6 +12,7 @@
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="tiramisu" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!-- Foreground service for real-time MediaProjection screen capture (API 34+ compliant) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

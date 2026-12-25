@@ -76,7 +76,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.R
+import com.example.cast.LocalNetworkPermissions
 import com.example.cast.NetworkUtils
 import com.example.data.CastSettings
 import com.example.data.DiscoveredReceiver
@@ -115,12 +118,38 @@ fun SenderScreen(
     var manualError by remember { mutableStateOf<String?>(null) }
     var pinDialogReceiver by remember { mutableStateOf<DiscoveredReceiver?>(null) }
     var pinDialogValue by remember { mutableStateOf("") }
+    var hasLocalNetPerm by remember {
+        mutableStateOf(LocalNetworkPermissions.hasLocalNetworkPermission(context))
+    }
 
     val invalidIpMsg = stringResource(R.string.sender_error_invalid_ip)
     val invalidPortMsg = stringResource(R.string.sender_error_invalid_port)
 
+    val localNetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasLocalNetPerm = granted || LocalNetworkPermissions.hasLocalNetworkPermission(context)
+        if (hasLocalNetPerm) {
+            onStartDiscovery()
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val granted = LocalNetworkPermissions.hasLocalNetworkPermission(context)
+        if (granted && !hasLocalNetPerm) {
+            hasLocalNetPerm = true
+            onStartDiscovery()
+        } else {
+            hasLocalNetPerm = granted
+        }
+    }
+
     DisposableEffect(Unit) {
-        onStartDiscovery()
+        if (LocalNetworkPermissions.hasLocalNetworkPermission(context)) {
+            onStartDiscovery()
+        } else {
+            localNetLauncher.launch(LocalNetworkPermissions.PERMISSION_ACCESS_LOCAL_NETWORK)
+        }
         onDispose { onStopDiscovery() }
     }
 
@@ -241,6 +270,52 @@ fun SenderScreen(
                 }
             }
 
+            // Android 17 Local Network permission banner
+            item {
+                AnimatedVisibility(visible = !hasLocalNetPerm) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.local_net_perm_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.local_net_perm_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        localNetLauncher.launch(
+                                            LocalNetworkPermissions.PERMISSION_ACCESS_LOCAL_NETWORK
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("sender_allow_local_net_button"),
+                                ) {
+                                    Text(stringResource(R.string.local_net_perm_allow))
+                                }
+                                TextButton(
+                                    onClick = { LocalNetworkPermissions.openAppDetailsSettings(context) },
+                                    modifier = Modifier.testTag("sender_open_settings_button"),
+                                ) {
+                                    Text(stringResource(R.string.local_net_perm_settings))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Error Banner
             item {
                 AnimatedVisibility(visible = senderState is SenderState.Error) {
@@ -262,12 +337,23 @@ fun SenderScreen(
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.error,
                                 )
-                                Text(
-                                    text = err.errorType.toSpanishMessage(err.targetName),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                Column(
                                     modifier = Modifier.weight(1f),
-                                )
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = err.errorType.toSpanishMessage(err.targetName),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (err.detail.isNotBlank()) {
+                                        Text(
+                                            text = err.detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                                 TextButton(
                                     onClick = onDismissError,
                                     modifier = Modifier.testTag("sender_dismiss_error_button"),

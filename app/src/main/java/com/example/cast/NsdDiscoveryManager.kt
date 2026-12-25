@@ -42,9 +42,17 @@ class NsdDiscoveryManager(context: Context) {
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
-    fun registerReceiver(displayName: String, port: Int, requiresPin: Boolean) {
+    fun registerReceiver(
+        displayName: String,
+        port: Int,
+        requiresPin: Boolean,
+        onRegistrationResult: ((registered: Boolean, errorCode: Int?) -> Unit)? = null,
+    ) {
         unregisterReceiver()
-        val manager = nsdManager ?: return
+        val manager = nsdManager ?: run {
+            onRegistrationResult?.invoke(false, -1)
+            return
+        }
         acquireMulticastLock()
 
         val safeName = displayName.trim().ifBlank { "Android" }.take(24)
@@ -60,10 +68,12 @@ class NsdDiscoveryManager(context: Context) {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
                 localServiceName = serviceInfo.serviceName
                 Log.d(TAG, "Registered NSD service: ${serviceInfo.serviceName}")
+                onRegistrationResult?.invoke(true, null)
             }
 
             override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                 Log.w(TAG, "NSD registration failed: $errorCode")
+                onRegistrationResult?.invoke(false, errorCode)
             }
 
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) {
@@ -79,6 +89,7 @@ class NsdDiscoveryManager(context: Context) {
             manager.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
         } catch (e: Exception) {
             Log.w(TAG, "Unable to register NSD service", e)
+            onRegistrationResult?.invoke(false, -2)
         }
     }
 
@@ -187,10 +198,11 @@ class NsdDiscoveryManager(context: Context) {
 
         val callback = object : NsdManager.ServiceInfoCallback {
             override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
-                Log.w(TAG, "ServiceInfoCallback registration failed for $serviceName: $errorCode")
+                Log.w(TAG, "ServiceInfoCallback registration failed for $serviceName: $errorCode; falling back to resolveService")
                 synchronized(serviceInfoCallbacks) {
                     serviceInfoCallbacks.remove(serviceName)
                 }
+                enqueueResolve(service)
             }
 
             override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {

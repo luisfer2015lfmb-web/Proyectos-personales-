@@ -55,7 +55,11 @@ sealed interface SenderState {
         val audioActive: Boolean = false,
         val telemetry: StreamTelemetry = StreamTelemetry(),
     ) : SenderState
-    data class Error(val errorType: CastError, val targetName: String = "") : SenderState
+    data class Error(
+        val errorType: CastError,
+        val targetName: String = "",
+        val detail: String = "",
+    ) : SenderState
 }
 
 sealed interface ReceiverState {
@@ -65,6 +69,8 @@ sealed interface ReceiverState {
         val port: Int,
         val deviceName: String,
         val pin: String?,
+        val nsdRegistered: Boolean = false,
+        val nsdErrorCode: Int? = null,
     ) : ReceiverState
     data class Connected(
         val senderName: String,

@@ -54,8 +54,11 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.net.ConnectException
 import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -227,7 +230,7 @@ class ScreenSenderService : Service() {
                 tcpNoDelay = true
                 sendBufferSize = 512 * 1024
                 receiveBufferSize = 64 * 1024
-                connect(InetSocketAddress(targetHost, targetPort), 5000)
+                connect(InetSocketAddress(targetHost, targetPort), 7000)
                 soTimeout = 6000
             }
             socket = currentSocket
@@ -387,7 +390,14 @@ class ScreenSenderService : Service() {
                 } else {
                     CastError.STREAM_LOST
                 }
-                CastSessionRepository.updateSenderState(SenderState.Error(err, targetName))
+                val detail = when (e) {
+                    is SocketTimeoutException -> "Tiempo agotado en $targetHost:$targetPort (posible bloqueo de red local en Android 17 o aislamiento del router)."
+                    is ConnectException -> "Conexión rechazada en $targetHost:$targetPort (confirma el puerto y que el receptor esté activo)."
+                    is NoRouteToHostException -> "Sin ruta hacia $targetHost (verifica que ambos estén en la misma red Wi-Fi)."
+                    is SecurityException -> "Permiso de red local bloqueado por el sistema."
+                    else -> e.localizedMessage?.take(120).orEmpty()
+                }
+                CastSessionRepository.updateSenderState(SenderState.Error(err, targetName, detail))
             }
         } finally {
             try {

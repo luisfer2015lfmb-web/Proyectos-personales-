@@ -8,6 +8,8 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,8 +82,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.cast.LocalNetworkPermissions
 import com.example.data.ReceiverState
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TelemetryStrip
@@ -109,6 +114,31 @@ fun ReceiverScreen(
     var extraRotation by remember { mutableFloatStateOf(0f) }
     var showHud by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
+    var hasLocalNetPerm by remember {
+        mutableStateOf(LocalNetworkPermissions.hasLocalNetworkPermission(context))
+    }
+
+    val localNetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasLocalNetPerm = granted || LocalNetworkPermissions.hasLocalNetworkPermission(context)
+        if (hasLocalNetPerm) {
+            onStartReceiver()
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasLocalNetPerm = LocalNetworkPermissions.hasLocalNetworkPermission(context)
+    }
+
+    val startReceiverChecked = {
+        if (LocalNetworkPermissions.hasLocalNetworkPermission(context)) {
+            hasLocalNetPerm = true
+            onStartReceiver()
+        } else {
+            localNetLauncher.launch(LocalNetworkPermissions.PERMISSION_ACCESS_LOCAL_NETWORK)
+        }
+    }
 
     val isActive = receiverState is ReceiverState.Listening || receiverState is ReceiverState.Connected
     val isConnected = receiverState is ReceiverState.Connected
@@ -546,6 +576,72 @@ fun ReceiverScreen(
                                         )
                                     }
                                 }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(MaterialTheme.colorScheme.outline),
+                                )
+                                Text(
+                                    text = when {
+                                        receiverState.nsdRegistered -> stringResource(R.string.receiver_nsd_ok)
+                                        receiverState.nsdErrorCode != null -> stringResource(
+                                            R.string.receiver_nsd_failed,
+                                            receiverState.nsdErrorCode,
+                                        )
+                                        else -> stringResource(R.string.receiver_nsd_pending)
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = when {
+                                        receiverState.nsdRegistered -> MaterialTheme.colorScheme.secondary
+                                        receiverState.nsdErrorCode != null -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+
+                        if (!hasLocalNetPerm) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.local_net_perm_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.local_net_perm_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                localNetLauncher.launch(
+                                                    LocalNetworkPermissions.PERMISSION_ACCESS_LOCAL_NETWORK
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("receiver_allow_local_net_button"),
+                                        ) {
+                                            Text(stringResource(R.string.local_net_perm_allow))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { LocalNetworkPermissions.openAppDetailsSettings(context) },
+                                            modifier = Modifier.testTag("receiver_open_settings_button"),
+                                        ) {
+                                            Text(stringResource(R.string.local_net_perm_settings))
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -638,8 +734,51 @@ fun ReceiverScreen(
 
                         Spacer(Modifier.height(4.dp))
 
+                        if (!hasLocalNetPerm) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.local_net_perm_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.local_net_perm_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                localNetLauncher.launch(
+                                                    LocalNetworkPermissions.PERMISSION_ACCESS_LOCAL_NETWORK
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("receiver_allow_local_net_offline_button"),
+                                        ) {
+                                            Text(stringResource(R.string.local_net_perm_allow))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { LocalNetworkPermissions.openAppDetailsSettings(context) },
+                                            modifier = Modifier.testTag("receiver_open_settings_offline_button"),
+                                        ) {
+                                            Text(stringResource(R.string.local_net_perm_settings))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Button(
-                            onClick = onStartReceiver,
+                            onClick = startReceiverChecked,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.secondary,
                                 contentColor = MaterialTheme.colorScheme.onSecondary,

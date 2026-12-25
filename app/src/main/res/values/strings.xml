@@ -86,6 +86,13 @@
     <string name="receiver_mute_cd">Silenciar o activar audio</string>
     <string name="receiver_error_port">No se pudo abrir el puerto local para recibir.</string>
     <string name="receiver_error_decoder">Este dispositivo no pudo iniciar el decodificador H.264.</string>
+    <string name="receiver_nsd_ok">Visible automáticamente en la red Wi-Fi</string>
+    <string name="receiver_nsd_pending">Anunciando en la red Wi-Fi…</string>
+    <string name="receiver_nsd_failed">Solo IP manual (mDNS bloqueado · código %1$d)</string>
+    <string name="local_net_perm_title">Permiso de red local requerido (Android 17)</string>
+    <string name="local_net_perm_desc">Android 17 bloquea la conexión Wi-Fi local y la recepción de pantalla hasta que autorices el acceso a la red local.</string>
+    <string name="local_net_perm_allow">Permitir</string>
+    <string name="local_net_perm_settings">Ajustes</string>
 
     <!-- Settings -->
     <string name="settings_title">Ajustes</string>
