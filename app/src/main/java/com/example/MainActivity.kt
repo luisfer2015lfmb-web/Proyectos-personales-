@@ -267,6 +267,7 @@ private fun MirraCastApp(
                                 onStartDiscovery = viewModel::startDiscovery,
                                 onStopDiscovery = viewModel::stopDiscovery,
                                 onSelectPreset = viewModel::selectPreset,
+                                onToggleStreamAudio = viewModel::setStreamAudio,
                                 onPrepareCast = viewModel::prepareCastTarget,
                                 onProjectionResult = viewModel::onMediaProjectionResult,
                                 onCancelPermission = viewModel::cancelPermissionWait,
@@ -284,6 +285,7 @@ private fun MirraCastApp(
                                 onStopReceiver = viewModel::stopReceiver,
                                 onAttachSurface = viewModel::attachReceiverSurface,
                                 onRequestKeyframe = viewModel::requestReceiverKeyframe,
+                                onToggleMute = viewModel::setReceiverMuted,
                                 onDisconnectSender = viewModel::disconnectReceiverSender,
                             )
                         }

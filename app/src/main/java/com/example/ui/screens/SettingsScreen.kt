@@ -72,6 +72,7 @@ fun SettingsScreen(
         preset: StreamPreset,
         fps: Int,
         bitrateMbps: Float,
+        streamAudio: Boolean,
         requirePin: Boolean,
         pin: String,
         port: Int,
@@ -86,6 +87,7 @@ fun SettingsScreen(
     var preset by remember(settings.preset) { mutableStateOf(settings.preset) }
     var fps by remember(settings.fps) { mutableIntStateOf(settings.fps) }
     var bitrateMbps by remember(settings.bitrateMbps) { mutableFloatStateOf(settings.bitrateMbps) }
+    var streamAudio by remember(settings.streamAudio) { mutableStateOf(settings.streamAudio) }
     var requirePin by remember(settings.requirePin) { mutableStateOf(settings.requirePin) }
     var pin by remember(settings.pin) { mutableStateOf(settings.pin) }
     var portText by remember(settings.port) { mutableStateOf(settings.port.toString()) }
@@ -239,6 +241,30 @@ fun SettingsScreen(
                         ),
                         modifier = Modifier.testTag("settings_bitrate_slider"),
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_audio_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_audio_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = streamAudio,
+                            onCheckedChange = { streamAudio = it },
+                            modifier = Modifier.testTag("settings_stream_audio_switch"),
+                        )
+                    }
                 }
             }
 
@@ -339,6 +365,7 @@ fun SettingsScreen(
                             preset,
                             fps,
                             bitrateMbps,
+                            streamAudio,
                             requirePin,
                             pin,
                             validPort,

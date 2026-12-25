@@ -93,10 +93,30 @@ jobs:
         run: |
           APK_NAME="MirraCast-${TAG_NAME}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+
+          NOTES_FILE="release_notes.md"
+          rm -f "$NOTES_FILE"
+          if [ -f CHANGELOG.md ]; then
+            awk -v tag="$TAG_NAME" '
+              $0 ~ "^## \\[" tag "\\]" { found=1; next }
+              found && (/^## \[/ || /^---$/) { exit }
+              found { print }
+            ' CHANGELOG.md > "$NOTES_FILE"
+          fi
+
           if gh release view "$TAG_NAME" > /dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_NAME" --clobber
+            if [ -s "$NOTES_FILE" ]; then
+              gh release edit "$TAG_NAME" --notes-file "$NOTES_FILE"
+            fi
           else
-            gh release create "$TAG_NAME" "$APK_NAME" \
-              --title "MirraCast ${TAG_NAME}" \
-              --generate-notes
+            if [ -s "$NOTES_FILE" ]; then
+              gh release create "$TAG_NAME" "$APK_NAME" \
+                --title "MirraCast ${TAG_NAME}" \
+                --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG_NAME" "$APK_NAME" \
+                --title "MirraCast ${TAG_NAME}" \
+                --generate-notes
+            fi
           fi

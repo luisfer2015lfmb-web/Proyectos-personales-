@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -96,6 +98,7 @@ fun ReceiverScreen(
     onStopReceiver: () -> Unit,
     onAttachSurface: (Surface?) -> Unit,
     onRequestKeyframe: () -> Unit,
+    onToggleMute: (Boolean) -> Unit,
     onDisconnectSender: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -105,6 +108,7 @@ fun ReceiverScreen(
     var fillViewport by remember { mutableStateOf(false) }
     var extraRotation by remember { mutableFloatStateOf(0f) }
     var showHud by remember { mutableStateOf(true) }
+    var isMuted by remember { mutableStateOf(false) }
 
     val isActive = receiverState is ReceiverState.Listening || receiverState is ReceiverState.Connected
     val isConnected = receiverState is ReceiverState.Connected
@@ -326,6 +330,30 @@ fun ReceiverScreen(
                                             imageVector = Icons.Rounded.Rotate90DegreesCw,
                                             contentDescription = stringResource(R.string.receiver_rotate_cd),
                                             tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val next = !isMuted
+                                            isMuted = next
+                                            onToggleMute(next)
+                                        },
+                                        modifier = Modifier.testTag("receiver_mute_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isMuted) {
+                                                Icons.Rounded.VolumeOff
+                                            } else {
+                                                Icons.Rounded.VolumeUp
+                                            },
+                                            contentDescription = stringResource(R.string.receiver_mute_cd),
+                                            tint = if (isMuted) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else if (receiverState.audioActive) {
+                                                MaterialTheme.colorScheme.secondary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
                                         )
                                     }
                                     IconButton(

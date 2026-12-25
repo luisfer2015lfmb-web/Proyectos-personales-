@@ -28,6 +28,11 @@ object MirraProtocol {
     const val PACKET_DIMENSIONS: Byte = 0x06  // Sender -> Receiver stream size changed
     const val PACKET_STOP: Byte = 0x07        // Graceful close
     const val PACKET_REQUEST_KEYFRAME: Byte = 0x08 // Receiver -> Sender request sync IDR
+    const val PACKET_AUDIO_CONFIG: Byte = 0x09 // Sender -> Receiver PCM audio config (sampleRate: Int, channels: Byte)
+    const val PACKET_AUDIO_DATA: Byte = 0x0A   // Sender -> Receiver raw 16-bit PCM frame
+
+    const val DEFAULT_AUDIO_SAMPLE_RATE = 48_000
+    const val DEFAULT_AUDIO_CHANNELS = 2
 
     data class HandshakeRequest(
         val deviceName: String,

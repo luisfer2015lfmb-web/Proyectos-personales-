@@ -40,11 +40,16 @@
     <string name="sender_connect_button">Transmitir ahora</string>
     <string name="sender_recent_title">Recientes</string>
     <string name="sender_quality_title">Perfil de vídeo</string>
+    <string name="sender_audio_toggle">Audio interno</string>
+    <string name="sender_audio_unavailable">Requiere Android 10+</string>
+    <string name="sender_audio_permission_denied">Sin permiso de audio: se transmitirá solo vídeo.</string>
     <string name="sender_state_connecting">Conectando con %1$s…</string>
     <string name="sender_state_awaiting_permission">Autoriza la captura de pantalla para iniciar</string>
     <string name="sender_state_live">EN VIVO · %1$s</string>
     <string name="sender_stop_button">Detener transmisión</string>
     <string name="sender_live_tip">Ya puedes cambiar a cualquier otra app. Tu pantalla seguirá transmitiéndose en tiempo real.</string>
+    <string name="sender_live_audio_on">Audio interno activo</string>
+    <string name="sender_live_audio_off">Solo vídeo (audio desactivado)</string>
     <string name="sender_pin_dialog_title">Introduce el PIN</string>
     <string name="sender_pin_dialog_desc">El receptor %1$s requiere un código de 4 dígitos.</string>
     <string name="sender_error_invalid_ip">Introduce una dirección IP válida.</string>
@@ -78,6 +83,7 @@
     <string name="receiver_hud_cd">Mostrar controles</string>
     <string name="receiver_disconnect_cd">Desconectar transmisión</string>
     <string name="receiver_keyframe_cd">Refrescar imagen</string>
+    <string name="receiver_mute_cd">Silenciar o activar audio</string>
     <string name="receiver_error_port">No se pudo abrir el puerto local para recibir.</string>
     <string name="receiver_error_decoder">Este dispositivo no pudo iniciar el decodificador H.264.</string>
 
@@ -91,6 +97,8 @@
     <string name="settings_fps_label">Cuadros por segundo (FPS)</string>
     <string name="settings_bitrate_label">Tasa de bits objetivo</string>
     <string name="settings_bitrate_value">%1$s Mbps</string>
+    <string name="settings_audio_title">Transmitir audio interno</string>
+    <string name="settings_audio_desc">Envía el sonido de apps y juegos compatibles (Android 10+)</string>
     <string name="settings_section_security">Receptor y seguridad</string>
     <string name="settings_require_pin_title">Exigir PIN de 4 dígitos</string>
     <string name="settings_require_pin_desc">Evita conexiones no autorizadas en redes compartidas</string>

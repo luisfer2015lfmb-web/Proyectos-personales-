@@ -1,5 +1,7 @@
 package com.example.cast
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,9 +10,14 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -28,6 +35,7 @@ import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.CastError
@@ -55,12 +63,14 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Compliant Android 14+ foreground service (mediaProjection) that captures the screen via
- * VirtualDisplay + hardware H.264 MediaCodec and streams low-latency NAL packets over TCP.
+ * VirtualDisplay + hardware H.264 MediaCodec and optional internal playback audio (Android 10+),
+ * streaming low-latency packets over TCP.
  */
 class ScreenSenderService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var streamJob: Job? = null
+    private var audioJob: Job? = null
     private var controlReaderJob: Job? = null
     private var pingJob: Job? = null
     private var displayListener: DisplayManager.DisplayListener? = null
@@ -69,11 +79,13 @@ class ScreenSenderService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var encoder: MediaCodec? = null
     private var encoderInputSurface: Surface? = null
+    private var audioRecord: AudioRecord? = null
     private var socket: Socket? = null
     private var outputStream: DataOutputStream? = null
 
     private val writeLock = Any()
     private val isStreaming = AtomicBoolean(false)
+    private val audioActiveFlag = AtomicBoolean(false)
     private val needsReconfigure = AtomicBoolean(false)
     private val latestRttMs = AtomicInteger(0)
     private val framesSentInWindow = AtomicInteger(0)
@@ -102,6 +114,9 @@ class ScreenSenderService : Service() {
 
     @Volatile
     private var targetBitrateBps: Int = 4_500_000
+
+    @Volatile
+    private var streamAudioEnabled: Boolean = true
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -140,6 +155,7 @@ class ScreenSenderService : Service() {
                 shortEdge = intent.getIntExtra(EXTRA_SHORT_EDGE, 720)
                 targetFps = intent.getIntExtra(EXTRA_FPS, 60)
                 targetBitrateBps = (intent.getFloatExtra(EXTRA_BITRATE_MBPS, 4.5f) * 1_000_000f).toInt()
+                streamAudioEnabled = intent.getBooleanExtra(EXTRA_STREAM_AUDIO, true)
 
                 // Must startForeground with mediaProjection type BEFORE getMediaProjection (API 34+)
                 val notification = buildNotification(targetName)
@@ -247,6 +263,7 @@ class ScreenSenderService : Service() {
             currentSocket.soTimeout = 0 // non-blocking reader waits for PONG/control frames
             startControlReader(input)
             startPingLoop(out)
+            startAudioCaptureIfAvailable(projection, out)
 
             var encW = initialW
             var encH = initialH
@@ -257,6 +274,7 @@ class ScreenSenderService : Service() {
                     targetName = targetName,
                     host = targetHost,
                     port = targetPort,
+                    audioActive = audioActiveFlag.get(),
                     telemetry = StreamTelemetry(width = encW, height = encH),
                 )
             )
@@ -290,7 +308,7 @@ class ScreenSenderService : Service() {
                 }
 
                 val activeEncoder = encoder ?: break
-                val index = activeEncoder.dequeueOutputBuffer(bufferInfo, 10_000L)
+                val index = activeEncoder.dequeueOutputBuffer(bufferInfo, 5_000L)
                 if (index >= 0) {
                     val encodedBuffer = activeEncoder.getOutputBuffer(index)
                     if (encodedBuffer != null && bufferInfo.size > 0) {
@@ -347,6 +365,7 @@ class ScreenSenderService : Service() {
                             targetName = targetName,
                             host = targetHost,
                             port = targetPort,
+                            audioActive = audioActiveFlag.get(),
                             telemetry = StreamTelemetry(
                                 fps = fps,
                                 bitrateMbps = mbps,
@@ -392,7 +411,14 @@ class ScreenSenderService : Service() {
             setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L) // Keep static UI crisp
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 50_000L)
+            try {
+                setInteger(
+                    MediaFormat.KEY_PROFILE,
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+                )
+            } catch (_: Exception) {
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
@@ -475,6 +501,101 @@ class ScreenSenderService : Service() {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun startAudioCaptureIfAvailable(projection: MediaProjection, out: DataOutputStream) {
+        audioActiveFlag.set(false)
+        if (!streamAudioEnabled) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Log.w(TAG, "RECORD_AUDIO not granted; continuing with video only")
+            return
+        }
+
+        val sampleRate = MirraProtocol.DEFAULT_AUDIO_SAMPLE_RATE
+        val channels = MirraProtocol.DEFAULT_AUDIO_CHANNELS
+        val channelMask = AudioFormat.CHANNEL_IN_STEREO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+
+        val minBufSize = AudioRecord.getMinBufferSize(sampleRate, channelMask, encoding)
+        if (minBufSize <= 0) return
+
+        // 20ms stereo PCM16 frame = 48000 * 2 * 2 * 0.02 = 3840 bytes
+        val chunkBytes = 3840
+        val record = try {
+            val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            val audioFormat = AudioFormat.Builder()
+                .setEncoding(encoding)
+                .setSampleRate(sampleRate)
+                .setChannelMask(channelMask)
+                .build()
+            AudioRecord.Builder()
+                .setAudioPlaybackCaptureConfig(captureConfig)
+                .setAudioFormat(audioFormat)
+                .setBufferSizeInBytes(maxOf(minBufSize, chunkBytes * 2))
+                .build()
+        } catch (e: Exception) {
+            Log.w(TAG, "AudioPlaybackCapture init failed", e)
+            return
+        }
+
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            return
+        }
+
+        audioRecord = record
+        audioActiveFlag.set(true)
+
+        audioJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                val cfgPayload = ByteBuffer.allocate(5)
+                    .putInt(sampleRate)
+                    .put(channels.toByte())
+                    .array()
+                synchronized(writeLock) {
+                    MirraProtocol.writePacket(
+                        out,
+                        MirraProtocol.PACKET_AUDIO_CONFIG,
+                        SystemClock.elapsedRealtime(),
+                        cfgPayload,
+                    )
+                }
+
+                record.startRecording()
+                val buffer = ByteArray(chunkBytes)
+                while (isActive && isStreaming.get()) {
+                    val read = record.read(buffer, 0, buffer.size)
+                    if (read > 0) {
+                        synchronized(writeLock) {
+                            MirraProtocol.writePacket(
+                                out,
+                                MirraProtocol.PACKET_AUDIO_DATA,
+                                SystemClock.elapsedRealtime(),
+                                buffer,
+                                0,
+                                read,
+                            )
+                        }
+                        bytesSentInWindow.addAndGet(read.toLong())
+                    } else if (read < 0) {
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Audio capture stopped", e)
+            } finally {
+                audioActiveFlag.set(false)
+                releaseAudioRecord()
+            }
+        }
+    }
+
     private fun requestSyncFrame() {
         try {
             val params = Bundle().apply {
@@ -543,6 +664,10 @@ class ScreenSenderService : Service() {
             }
         }
         displayListener = null
+        audioActiveFlag.set(false)
+        audioJob?.cancel()
+        audioJob = null
+        releaseAudioRecord()
         pingJob?.cancel()
         pingJob = null
         controlReaderJob?.cancel()
@@ -561,6 +686,21 @@ class ScreenSenderService : Service() {
         } catch (_: Exception) {
         }
         mediaProjection = null
+    }
+
+    private fun releaseAudioRecord() {
+        val current = audioRecord ?: return
+        audioRecord = null
+        try {
+            if (current.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                current.stop()
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            current.release()
+        } catch (_: Exception) {
+        }
     }
 
     private fun releaseEncoderAndVirtualDisplay() {
@@ -656,6 +796,7 @@ class ScreenSenderService : Service() {
         const val EXTRA_SHORT_EDGE = "short_edge"
         const val EXTRA_FPS = "fps"
         const val EXTRA_BITRATE_MBPS = "bitrate_mbps"
+        const val EXTRA_STREAM_AUDIO = "stream_audio"
 
         fun stop(context: Context) {
             val stopIntent = Intent(context, ScreenSenderService::class.java).apply {

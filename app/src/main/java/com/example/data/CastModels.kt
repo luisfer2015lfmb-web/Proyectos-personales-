@@ -52,6 +52,7 @@ sealed interface SenderState {
         val targetName: String,
         val host: String,
         val port: Int,
+        val audioActive: Boolean = false,
         val telemetry: StreamTelemetry = StreamTelemetry(),
     ) : SenderState
     data class Error(val errorType: CastError, val targetName: String = "") : SenderState
@@ -72,6 +73,7 @@ sealed interface ReceiverState {
         val videoWidth: Int,
         val videoHeight: Int,
         val videoRotationDegrees: Int = 0,
+        val audioActive: Boolean = false,
         val telemetry: StreamTelemetry = StreamTelemetry(),
     ) : ReceiverState
     data class Error(val errorType: CastError) : ReceiverState
@@ -94,6 +96,7 @@ data class CastSettings(
     val preset: StreamPreset = StreamPreset.BALANCED,
     val fps: Int = 60,
     val bitrateMbps: Float = 4.5f,
+    val streamAudio: Boolean = true,
     val requirePin: Boolean = false,
     val pin: String = "4821",
     val port: Int = DEFAULT_PORT,

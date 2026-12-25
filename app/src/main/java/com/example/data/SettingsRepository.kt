@@ -23,6 +23,7 @@ class SettingsRepository(private val context: Context) {
         val PRESET = stringPreferencesKey("stream_preset")
         val FPS = intPreferencesKey("stream_fps")
         val BITRATE_MBPS = floatPreferencesKey("stream_bitrate_mbps")
+        val STREAM_AUDIO = booleanPreferencesKey("stream_audio")
         val REQUIRE_PIN = booleanPreferencesKey("require_pin")
         val PIN = stringPreferencesKey("receiver_pin")
         val PORT = intPreferencesKey("receiver_port")
@@ -37,6 +38,7 @@ class SettingsRepository(private val context: Context) {
             preset = StreamPreset.fromId(prefs[Keys.PRESET]),
             fps = prefs[Keys.FPS]?.coerceIn(15, 60) ?: StreamPreset.BALANCED.defaultFps,
             bitrateMbps = prefs[Keys.BITRATE_MBPS]?.coerceIn(1.0f, 12.0f) ?: StreamPreset.BALANCED.defaultBitrateMbps,
+            streamAudio = prefs[Keys.STREAM_AUDIO] ?: true,
             requirePin = prefs[Keys.REQUIRE_PIN] ?: false,
             pin = prefs[Keys.PIN]?.takeIf { it.length == 4 } ?: "4821",
             port = prefs[Keys.PORT]?.takeIf { it in 1024..65535 } ?: CastSettings.DEFAULT_PORT,
@@ -49,6 +51,7 @@ class SettingsRepository(private val context: Context) {
         preset: StreamPreset,
         fps: Int,
         bitrateMbps: Float,
+        streamAudio: Boolean,
         requirePin: Boolean,
         pin: String,
         port: Int,
@@ -58,9 +61,16 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.PRESET] = preset.id
             prefs[Keys.FPS] = fps.coerceIn(15, 60)
             prefs[Keys.BITRATE_MBPS] = bitrateMbps.coerceIn(1.0f, 12.0f)
+            prefs[Keys.STREAM_AUDIO] = streamAudio
             prefs[Keys.REQUIRE_PIN] = requirePin
             prefs[Keys.PIN] = pin.filter { it.isDigit() }.padStart(4, '0').take(4)
             prefs[Keys.PORT] = port.coerceIn(1024, 65535)
+        }
+    }
+
+    suspend fun setStreamAudio(enabled: Boolean) {
+        context.mirraDataStore.edit { prefs ->
+            prefs[Keys.STREAM_AUDIO] = enabled
         }
     }
 

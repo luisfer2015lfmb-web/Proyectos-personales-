@@ -112,6 +112,7 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(ScreenSenderService.EXTRA_SHORT_EDGE, cfg.preset.shortDimension)
             putExtra(ScreenSenderService.EXTRA_FPS, cfg.fps)
             putExtra(ScreenSenderService.EXTRA_BITRATE_MBPS, cfg.bitrateMbps)
+            putExtra(ScreenSenderService.EXTRA_STREAM_AUDIO, cfg.streamAudio)
         }
         ContextCompat.startForegroundService(getApplication(), intent)
 
@@ -161,6 +162,10 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
         receiverEngine.requestKeyframe()
     }
 
+    fun setReceiverMuted(muted: Boolean) {
+        receiverEngine.setMuted(muted)
+    }
+
     fun disconnectReceiverSender() {
         receiverEngine.disconnectCurrentSender()
     }
@@ -171,11 +176,18 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setStreamAudio(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setStreamAudio(enabled)
+        }
+    }
+
     fun saveSettings(
         deviceName: String,
         preset: StreamPreset,
         fps: Int,
         bitrateMbps: Float,
+        streamAudio: Boolean,
         requirePin: Boolean,
         pin: String,
         port: Int,
@@ -186,6 +198,7 @@ class CastViewModel(application: Application) : AndroidViewModel(application) {
                 preset = preset,
                 fps = fps,
                 bitrateMbps = bitrateMbps,
+                streamAudio = streamAudio,
                 requirePin = requirePin,
                 pin = pin,
                 port = port,

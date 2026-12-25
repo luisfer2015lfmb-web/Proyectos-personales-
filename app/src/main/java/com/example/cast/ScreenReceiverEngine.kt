@@ -1,6 +1,9 @@
 package com.example.cast
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Build
@@ -31,9 +34,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Real-time TCP H.264 screen receiver engine.
- * Accepts one wireless sender at a time, validates optional PIN, and decodes directly
- * onto the provided SurfaceView surface via hardware MediaCodec with low latency.
+ * Real-time TCP H.264 + PCM audio screen receiver engine.
+ * Accepts one wireless sender at a time, validates optional PIN, decodes H.264 directly
+ * onto the provided SurfaceView surface, and plays internal audio via low-latency AudioTrack.
  */
 class ScreenReceiverEngine(context: Context) {
 
@@ -51,6 +54,13 @@ class ScreenReceiverEngine(context: Context) {
     @Volatile
     private var codec: MediaCodec? = null
     private val codecLock = Any()
+
+    @Volatile
+    private var audioTrack: AudioTrack? = null
+    private val audioLock = Any()
+
+    private val isMuted = AtomicBoolean(false)
+    private val audioActive = AtomicBoolean(false)
 
     @Volatile
     private var latestConfigPacket: ByteArray? = null
@@ -76,6 +86,10 @@ class ScreenReceiverEngine(context: Context) {
     private val isRunning = AtomicBoolean(false)
     private val framesInWindow = AtomicInteger(0)
     private val bytesInWindow = AtomicLong(0)
+
+    fun setMuted(muted: Boolean) {
+        isMuted.set(muted)
+    }
 
     fun start(port: Int, deviceName: String, requiredPin: String?) {
         stop()
@@ -211,6 +225,8 @@ class ScreenReceiverEngine(context: Context) {
         }
         serverSocket = null
         releaseDecoder()
+        releaseAudioTrack()
+        audioActive.set(false)
         serverJob?.cancel()
         serverJob = null
         scope?.cancel()
@@ -253,6 +269,7 @@ class ScreenReceiverEngine(context: Context) {
             streamWidth = handshake.width
             streamHeight = handshake.height
             latestConfigPacket = null
+            audioActive.set(false)
             framesInWindow.set(0)
             bytesInWindow.set(0)
 
@@ -263,6 +280,7 @@ class ScreenReceiverEngine(context: Context) {
                     port = listeningPort,
                     videoWidth = streamWidth,
                     videoHeight = streamHeight,
+                    audioActive = false,
                 )
             )
 
@@ -324,6 +342,22 @@ class ScreenReceiverEngine(context: Context) {
                         }
                     }
 
+                    MirraProtocol.PACKET_AUDIO_CONFIG -> {
+                        if (header.length >= 5) {
+                            val bb = ByteBuffer.wrap(reusablePayload, 0, header.length)
+                            val sampleRate = bb.int
+                            val channels = bb.get().toInt() and 0xFF
+                            configureAudioTrack(sampleRate, channels)
+                        }
+                    }
+
+                    MirraProtocol.PACKET_AUDIO_DATA -> {
+                        bytesInWindow.addAndGet(header.length.toLong())
+                        if (!isMuted.get() && header.length > 0) {
+                            playAudioFrame(reusablePayload, header.length)
+                        }
+                    }
+
                     MirraProtocol.PACKET_STOP -> break
                 }
 
@@ -340,6 +374,7 @@ class ScreenReceiverEngine(context: Context) {
                             port = listeningPort,
                             videoWidth = streamWidth,
                             videoHeight = streamHeight,
+                            audioActive = audioActive.get(),
                             telemetry = StreamTelemetry(
                                 fps = fps,
                                 bitrateMbps = mbps,
@@ -356,6 +391,8 @@ class ScreenReceiverEngine(context: Context) {
             Log.d(TAG, "Client session ended: ${e.message}")
         } finally {
             releaseDecoder()
+            releaseAudioTrack()
+            audioActive.set(false)
             clientOut = null
             clientSocket = null
             try {
@@ -450,6 +487,88 @@ class ScreenReceiverEngine(context: Context) {
         codec = null
         try {
             current.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            current.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun configureAudioTrack(sampleRate: Int, channels: Int) {
+        if (sampleRate !in 8000..96000) return
+        val channelOut = if (channels == 1) {
+            AudioFormat.CHANNEL_OUT_MONO
+        } else {
+            AudioFormat.CHANNEL_OUT_STEREO
+        }
+        synchronized(audioLock) {
+            releaseAudioTrackLocked()
+            try {
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    channelOut,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
+                if (minBuf <= 0) return
+
+                val builder = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(channelOut)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                }
+
+                val track = builder.build()
+                if (track.state == AudioTrack.STATE_INITIALIZED) {
+                    track.play()
+                    audioTrack = track
+                    audioActive.set(true)
+                } else {
+                    track.release()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to initialize AudioTrack", e)
+            }
+        }
+    }
+
+    private fun playAudioFrame(data: ByteArray, length: Int) {
+        synchronized(audioLock) {
+            val track = audioTrack ?: return
+            try {
+                track.write(data, 0, length, AudioTrack.WRITE_NON_BLOCKING)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun releaseAudioTrack() {
+        synchronized(audioLock) {
+            releaseAudioTrackLocked()
+        }
+    }
+
+    private fun releaseAudioTrackLocked() {
+        val current = audioTrack ?: return
+        audioTrack = null
+        try {
+            current.pause()
+            current.flush()
         } catch (_: Exception) {
         }
         try {

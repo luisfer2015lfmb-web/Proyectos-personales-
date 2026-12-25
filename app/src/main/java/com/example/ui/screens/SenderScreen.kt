@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,8 +55,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +99,7 @@ fun SenderScreen(
     onStartDiscovery: () -> Unit,
     onStopDiscovery: () -> Unit,
     onSelectPreset: (StreamPreset) -> Unit,
+    onToggleStreamAudio: (Boolean) -> Unit,
     onPrepareCast: (name: String, host: String, port: Int, pin: String) -> Unit,
     onProjectionResult: (resultCode: Int, data: android.content.Intent?) -> Unit,
     onCancelPermission: () -> Unit,
@@ -136,6 +141,9 @@ fun SenderScreen(
         }
     }
 
+    val audioDeniedMsg = stringResource(R.string.sender_audio_permission_denied)
+    val supportsInternalAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
@@ -143,15 +151,37 @@ fun SenderScreen(
         launchProjectionPrompt()
     }
 
+    val continueAfterAudioPermission = remember(context) {
+        {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                launchProjectionPrompt()
+            }
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, audioDeniedMsg, Toast.LENGTH_SHORT).show()
+        }
+        continueAfterAudioPermission()
+    }
+
     val initiateCast: (String, String, Int, String) -> Unit = { name, host, port, pin ->
         onPrepareCast(name, host, port, pin)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        if (supportsInternalAudio && settings.streamAudio &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         } else {
-            launchProjectionPrompt()
+            continueAfterAudioPermission()
         }
     }
 
@@ -323,6 +353,68 @@ fun SenderScreen(
                                             selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
                                         ),
                                         modifier = Modifier.testTag("preset_chip_${preset.id}"),
+                                    )
+                                }
+                            }
+
+                            // Internal audio quick toggle
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (supportsInternalAudio && settings.streamAudio) {
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    },
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (supportsInternalAudio && settings.streamAudio) {
+                                            Icons.Rounded.VolumeUp
+                                        } else {
+                                            Icons.Rounded.VolumeOff
+                                        },
+                                        contentDescription = null,
+                                        tint = if (supportsInternalAudio && settings.streamAudio) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.sender_audio_toggle),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            text = if (supportsInternalAudio) {
+                                                stringResource(R.string.settings_audio_desc)
+                                            } else {
+                                                stringResource(R.string.sender_audio_unavailable)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Switch(
+                                        checked = supportsInternalAudio && settings.streamAudio,
+                                        enabled = supportsInternalAudio,
+                                        onCheckedChange = onToggleStreamAudio,
+                                        modifier = Modifier.testTag("sender_audio_switch"),
                                     )
                                 }
                             }
@@ -767,6 +859,35 @@ private fun LiveSendingPanel(
                 accentColor = MaterialTheme.colorScheme.primary,
                 showLatency = true,
             )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (state.audioActive) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                    contentDescription = null,
+                    tint = if (state.audioActive) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (state.audioActive) {
+                        stringResource(R.string.sender_live_audio_on)
+                    } else {
+                        stringResource(R.string.sender_live_audio_off)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.audioActive) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
 
             Text(
                 text = stringResource(R.string.sender_live_tip),
