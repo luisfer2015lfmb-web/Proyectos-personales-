@@ -3,7 +3,16 @@ name: Build MirraCast APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag para publicar Release automático (ej: v1.0.1). Déjalo vacío si solo quieres compilar.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -69,9 +78,25 @@ jobs:
             gradle :app:assembleDebug --no-daemon --stacktrace
           fi
 
-      - name: Upload MirraCast APK
+      - name: Upload MirraCast APK artifact
         uses: actions/upload-artifact@v6
         with:
           name: MirraCast-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}
+        run: |
+          APK_NAME="MirraCast-${TAG_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          if gh release view "$TAG_NAME" > /dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$APK_NAME" --clobber
+          else
+            gh release create "$TAG_NAME" "$APK_NAME" \
+              --title "MirraCast ${TAG_NAME}" \
+              --generate-notes
+          fi
