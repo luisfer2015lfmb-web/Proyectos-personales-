@@ -54,6 +54,12 @@ android {
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
+    create("betaAndroid17") {
+      initWith(getByName("debug"))
+      versionNameSuffix = "-beta-a17"
+      isDebuggable = true
+      signingConfig = signingConfigs.getByName("debugConfig")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11

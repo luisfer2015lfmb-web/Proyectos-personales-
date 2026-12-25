@@ -6,6 +6,8 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import com.example.data.DiscoveredReceiver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +17,7 @@ import java.util.ArrayDeque
 /**
  * Wraps Android NsdManager (mDNS) for advertising this device as a MirraCast receiver
  * and discovering nearby receivers on the same Wi-Fi network.
+ * Uses registerServiceInfoCallback on API 34+ with queued resolveService fallback on API < 34.
  */
 class NsdDiscoveryManager(context: Context) {
 
@@ -30,6 +33,7 @@ class NsdDiscoveryManager(context: Context) {
 
     private var isResolving = false
     private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    private val serviceInfoCallbacks = mutableMapOf<String, NsdManager.ServiceInfoCallback>()
     private var localServiceName: String? = null
 
     private val _receivers = MutableStateFlow<List<DiscoveredReceiver>>(emptyList())
@@ -104,11 +108,18 @@ class NsdDiscoveryManager(context: Context) {
             override fun onServiceFound(service: NsdServiceInfo) {
                 if (!service.serviceType.contains("_mirracast")) return
                 if (localServiceName != null && service.serviceName == localServiceName) return
-                enqueueResolve(service)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    registerServiceInfoCallbackApi34(manager, service)
+                } else {
+                    enqueueResolve(service)
+                }
             }
 
             override fun onServiceLost(service: NsdServiceInfo) {
-                _receivers.value = _receivers.value.filterNot { it.serviceName == service.serviceName }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    unregisterServiceInfoCallbackApi34(manager, service.serviceName)
+                }
+                removeReceiver(service.serviceName)
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
@@ -141,6 +152,22 @@ class NsdDiscoveryManager(context: Context) {
             resolveQueue.clear()
             isResolving = false
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val manager = nsdManager
+            val callbacksToRemove = synchronized(serviceInfoCallbacks) {
+                val copy = serviceInfoCallbacks.values.toList()
+                serviceInfoCallbacks.clear()
+                copy
+            }
+            if (manager != null) {
+                callbacksToRemove.forEach { callback ->
+                    try {
+                        manager.unregisterServiceInfoCallback(callback)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
         if (listener != null) {
             try {
                 nsdManager?.stopServiceDiscovery(listener)
@@ -148,6 +175,68 @@ class NsdDiscoveryManager(context: Context) {
             }
         }
         releaseMulticastLockIfUnused()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun registerServiceInfoCallbackApi34(manager: NsdManager, service: NsdServiceInfo) {
+        val serviceName = service.serviceName
+        val shouldRegister = synchronized(serviceInfoCallbacks) {
+            !serviceInfoCallbacks.containsKey(serviceName)
+        }
+        if (!shouldRegister) return
+
+        val callback = object : NsdManager.ServiceInfoCallback {
+            override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                Log.w(TAG, "ServiceInfoCallback registration failed for $serviceName: $errorCode")
+                synchronized(serviceInfoCallbacks) {
+                    serviceInfoCallbacks.remove(serviceName)
+                }
+            }
+
+            override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+                handleResolved(serviceInfo)
+            }
+
+            override fun onServiceLost() {
+                synchronized(serviceInfoCallbacks) {
+                    serviceInfoCallbacks.remove(serviceName)
+                }
+                removeReceiver(serviceName)
+            }
+
+            override fun onServiceInfoCallbackUnregistered() {
+                synchronized(serviceInfoCallbacks) {
+                    serviceInfoCallbacks.remove(serviceName)
+                }
+            }
+        }
+
+        synchronized(serviceInfoCallbacks) {
+            serviceInfoCallbacks[serviceName] = callback
+        }
+        try {
+            manager.registerServiceInfoCallback(
+                service,
+                ContextCompat.getMainExecutor(appContext),
+                callback,
+            )
+        } catch (e: Exception) {
+            synchronized(serviceInfoCallbacks) {
+                serviceInfoCallbacks.remove(serviceName)
+            }
+            Log.w(TAG, "registerServiceInfoCallback exception for $serviceName", e)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun unregisterServiceInfoCallbackApi34(manager: NsdManager, serviceName: String) {
+        val callback = synchronized(serviceInfoCallbacks) {
+            serviceInfoCallbacks.remove(serviceName)
+        } ?: return
+        try {
+            manager.unregisterServiceInfoCallback(callback)
+        } catch (_: Exception) {
+        }
     }
 
     private fun enqueueResolve(serviceInfo: NsdServiceInfo) {
@@ -223,6 +312,10 @@ class NsdDiscoveryManager(context: Context) {
             it.serviceName == resolved.serviceName || (it.host == resolved.host && it.port == resolved.port)
         } + resolved).sortedBy { it.displayName.lowercase() }
         _receivers.value = updated
+    }
+
+    private fun removeReceiver(serviceName: String) {
+        _receivers.value = _receivers.value.filterNot { it.serviceName == serviceName }
     }
 
     private fun acquireMulticastLock() {
