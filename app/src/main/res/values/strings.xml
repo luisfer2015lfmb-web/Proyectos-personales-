@@ -1,0 +1,139 @@
+<resources>
+    <string name="app_name">MirraCast</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Inicio</string>
+    <string name="nav_send">Transmitir</string>
+    <string name="nav_receive">Recibir</string>
+    <string name="nav_settings">Ajustes</string>
+
+    <!-- Home -->
+    <string name="home_badge_local">LAN · H.264 · Baja latencia</string>
+    <string name="home_title">Tu pantalla en otro Android, sin cables</string>
+    <string name="home_subtitle">Convierte cualquier móvil o tablet Android en receptor inalámbrico o transmite tu pantalla en tiempo real por Wi-Fi.</string>
+    <string name="home_card_receive_title">Usar como receptor</string>
+    <string name="home_card_receive_desc">Este dispositivo recibirá la pantalla de otro móvil</string>
+    <string name="home_card_send_title">Transmitir pantalla</string>
+    <string name="home_card_send_desc">Envía tu pantalla en vivo a un receptor cercano</string>
+    <string name="home_status_wifi_ok">Wi-Fi lista · %1$s</string>
+    <string name="home_status_wifi_missing">Conéctate a la misma red Wi-Fi o zona Wi-Fi</string>
+    <string name="home_active_sending">Transmitiendo a %1$s</string>
+    <string name="home_active_receiving">Recibiendo de %1$s</string>
+    <string name="home_quick_cast_title">¿Buscas TV o Miracast nativo?</string>
+    <string name="home_quick_cast_desc">Abre los ajustes de pantalla inalámbrica del sistema</string>
+    <string name="home_quick_cast_action">Abrir</string>
+    <string name="home_protocol_note">Chromecast y Miracast requieren licencias o privilegios del sistema. MirraCast usa H.264 directo por hardware entre dispositivos Android con la app instalada.</string>
+
+    <!-- Sender -->
+    <string name="sender_title">Transmitir pantalla</string>
+    <string name="sender_subtitle">Elige un receptor en tu red o escribe su IP.</string>
+    <string name="sender_scanning">Buscando receptores en la red…</string>
+    <string name="sender_scan_action">Buscar</string>
+    <string name="sender_discovered_title">Receptores cercanos</string>
+    <string name="sender_empty_title">Aún no hay receptores visibles</string>
+    <string name="sender_empty_desc">Abre MirraCast en el otro dispositivo y pulsa «Usar como receptor».</string>
+    <string name="sender_manual_title">Conexión manual por IP</string>
+    <string name="sender_manual_ip_label">Dirección IP</string>
+    <string name="sender_manual_ip_placeholder">192.168.1.45</string>
+    <string name="sender_manual_port_label">Puerto</string>
+    <string name="sender_manual_pin_label">PIN (si se requiere)</string>
+    <string name="sender_connect_button">Transmitir ahora</string>
+    <string name="sender_recent_title">Recientes</string>
+    <string name="sender_quality_title">Perfil de vídeo</string>
+    <string name="sender_state_connecting">Conectando con %1$s…</string>
+    <string name="sender_state_awaiting_permission">Autoriza la captura de pantalla para iniciar</string>
+    <string name="sender_state_live">EN VIVO · %1$s</string>
+    <string name="sender_stop_button">Detener transmisión</string>
+    <string name="sender_live_tip">Ya puedes cambiar a cualquier otra app. Tu pantalla seguirá transmitiéndose en tiempo real.</string>
+    <string name="sender_pin_dialog_title">Introduce el PIN</string>
+    <string name="sender_pin_dialog_desc">El receptor %1$s requiere un código de 4 dígitos.</string>
+    <string name="sender_error_invalid_ip">Introduce una dirección IP válida.</string>
+    <string name="sender_error_invalid_port">Puerto inválido (1024–65535).</string>
+    <string name="sender_error_permission_denied">Se canceló el permiso de captura de pantalla.</string>
+    <string name="sender_error_bad_pin">PIN incorrecto. Verifica el código en el receptor.</string>
+    <string name="sender_error_busy">El receptor ya está mostrando otra pantalla.</string>
+    <string name="sender_error_rejected">El receptor rechazó la conexión.</string>
+    <string name="sender_error_connect_failed">No se pudo conectar con %1$s. Verifica que ambos estén en la misma red.</string>
+    <string name="sender_error_stream_lost">Se perdió la conexión con el receptor.</string>
+
+    <!-- Receiver -->
+    <string name="receiver_title">Modo receptor</string>
+    <string name="receiver_start_button">Iniciar receptor</string>
+    <string name="receiver_stop_button">Detener</string>
+    <string name="receiver_waiting_title">Listo para recibir</string>
+    <string name="receiver_waiting_desc">Abre MirraCast en el otro móvil y selecciona este dispositivo o introduce la dirección.</string>
+    <string name="receiver_listening_badge">ESCUCHANDO EN LA RED</string>
+    <string name="receiver_offline_title">Receptor en pausa</string>
+    <string name="receiver_offline_desc">Actívalo para aparecer automáticamente como destino de pantalla en tu red Wi-Fi.</string>
+    <string name="receiver_ip_label">IP local</string>
+    <string name="receiver_port_label">Puerto</string>
+    <string name="receiver_pin_label">PIN de acceso</string>
+    <string name="receiver_copy_cd">Copiar dirección</string>
+    <string name="receiver_copied">Dirección copiada: %1$s</string>
+    <string name="receiver_no_wifi">Sin conexión Wi-Fi activa</string>
+    <string name="receiver_receiving_from">Recibiendo de %1$s</string>
+    <string name="receiver_fit_cd">Ajustar o llenar pantalla</string>
+    <string name="receiver_rotate_cd">Girar 90 grados</string>
+    <string name="receiver_fullscreen_cd">Pantalla completa</string>
+    <string name="receiver_hud_cd">Mostrar controles</string>
+    <string name="receiver_disconnect_cd">Desconectar transmisión</string>
+    <string name="receiver_keyframe_cd">Refrescar imagen</string>
+    <string name="receiver_error_port">No se pudo abrir el puerto local para recibir.</string>
+    <string name="receiver_error_decoder">Este dispositivo no pudo iniciar el decodificador H.264.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_subtitle">Personaliza la calidad, red y seguridad.</string>
+    <string name="settings_section_identity">Identidad</string>
+    <string name="settings_device_name_label">Nombre de este dispositivo</string>
+    <string name="settings_section_stream">Calidad de transmisión</string>
+    <string name="settings_preset_label">Perfil predefinido</string>
+    <string name="settings_fps_label">Cuadros por segundo (FPS)</string>
+    <string name="settings_bitrate_label">Tasa de bits objetivo</string>
+    <string name="settings_bitrate_value">%1$s Mbps</string>
+    <string name="settings_section_security">Receptor y seguridad</string>
+    <string name="settings_require_pin_title">Exigir PIN de 4 dígitos</string>
+    <string name="settings_require_pin_desc">Evita conexiones no autorizadas en redes compartidas</string>
+    <string name="settings_pin_label">PIN actual</string>
+    <string name="settings_pin_regenerate">Generar nuevo PIN</string>
+    <string name="settings_port_label">Puerto TCP del receptor</string>
+    <string name="settings_port_hint">Predeterminado: 51890</string>
+    <string name="settings_section_system">Compatibilidad</string>
+    <string name="settings_open_cast">Ajustes de Cast / Miracast del sistema</string>
+    <string name="settings_open_wifi">Ajustes de Wi-Fi y zona Wi-Fi</string>
+    <string name="settings_save">Guardar</string>
+    <string name="settings_saved">Cambios guardados</string>
+
+    <!-- Presets -->
+    <string name="preset_eco_title">Ahorro</string>
+    <string name="preset_eco_desc">480p · 24 FPS</string>
+    <string name="preset_smooth_title">Fluidez</string>
+    <string name="preset_smooth_desc">540p · 30 FPS</string>
+    <string name="preset_balanced_title">Equilibrado</string>
+    <string name="preset_balanced_desc">720p · 60 FPS</string>
+    <string name="preset_hd_title">Alta calidad</string>
+    <string name="preset_hd_desc">1080p · 60 FPS</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_confirm">Conectar</string>
+    <string name="action_close">Cerrar</string>
+    <string name="metric_fps">FPS</string>
+    <string name="metric_latency">Latencia</string>
+    <string name="metric_bitrate">Tasa</string>
+    <string name="metric_resolution">Resolución</string>
+
+    <!-- Notification -->
+    <string name="notif_channel_name">Transmisión de pantalla</string>
+    <string name="notif_channel_desc">Mantiene activa la transmisión inalámbrica de pantalla en segundo plano.</string>
+    <string name="notif_sending_title">Transmitiendo pantalla</string>
+    <string name="notif_sending_text">Enviando en vivo a %1$s</string>
+    <string name="notif_stop_action">Detener</string>
+
+    <!-- Accessibility -->
+    <string name="cd_hero_illustration">Visualización abstracta de transmisión inalámbrica entre dos pantallas</string>
+    <string name="cd_standby_waves">Ondas de espera del receptor inalámbrico</string>
+    <string name="cd_back">Volver</string>
+    <string name="cd_refresh">Actualizar búsqueda</string>
+    <string name="cd_status_online">En línea</string>
+</resources>

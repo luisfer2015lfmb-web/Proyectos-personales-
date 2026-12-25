@@ -1,0 +1,6 @@
+{
+  "name": "MirraCast",
+  "description": "Transmite y recibe la pantalla de un dispositivo Android a otro por Wi-Fi en tiempo real y con baja latencia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
