@@ -2,6 +2,13 @@
 
 Todas las mejoras y novedades relevantes de cada versión de **MirraCast**.
 
+## [v1.0.10] - 2026-12-26
+
+### Otros cambios
+- Update build-apk.yml (43ee1ca)
+- docs: actualizar CHANGELOG para v1.0.9 [skip ci] (5a67a1b)
+
+---
 ## [v1.0.9] - 2026-12-26
 
 ### Otros cambios
