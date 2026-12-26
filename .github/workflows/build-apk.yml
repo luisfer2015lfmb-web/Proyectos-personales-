@@ -190,10 +190,10 @@ jobs:
           OTHER=$(printf "%s\n" "$RAW_LOGS" | grep -viE '^(feat|feature|fix)(\([^)]*\))?:' | sed 's/^/- /' || true)
 
           SECTION=""
-          [ -n "$FEATURES" ] && SECTION="${SECTION}### Novedades\n${FEATURES}\n\n"
-          [ -n "$FIXES" ] && SECTION="${SECTION}### Correcciones\n${FIXES}\n\n"
-          [ -n "$OTHER" ] && SECTION="${SECTION}### Otros cambios\n${OTHER}\n\n"
-          [ -z "$SECTION" ] && SECTION="### Cambios\n- Ajustes menores de compilación.\n\n"
+          [ -n "$FEATURES" ] && SECTION+=$'### Novedades\n'"${FEATURES}"$'\n\n'
+          [ -n "$FIXES" ] && SECTION+=$'### Correcciones\n'"${FIXES}"$'\n\n'
+          [ -n "$OTHER" ] && SECTION+=$'### Otros cambios\n'"${OTHER}"$'\n\n'
+          [ -z "$SECTION" ] && SECTION=$'### Cambios\n- Ajustes menores de compilación.\n\n'
 
           ENTRY=$(printf "## [%s] - %s\n\n%s---\n\n" "$TAG_NAME" "$DATE_UTC" "$SECTION")
 
@@ -213,7 +213,7 @@ jobs:
           git add CHANGELOG.md
           if ! git diff --cached --quiet; then
             git commit -m "docs: actualizar CHANGELOG para ${TAG_NAME} [skip ci]"
-            git push origin HEAD:"${GITHUB_REF_NAME#refs/heads/}" || true
+            git push origin HEAD:main || true
           fi
 
       - name: Publish APK to GitHub Releases
