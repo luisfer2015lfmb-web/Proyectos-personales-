@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Devices
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -57,11 +60,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
+import com.example.cast.DiagnosticReporter
+import com.example.cast.NetworkUtils
 import com.example.data.CastSettings
 import com.example.data.StreamPreset
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import java.io.File
 import java.util.Locale
 
 @Composable
@@ -91,6 +98,8 @@ fun SettingsScreen(
     var requirePin by remember(settings.requirePin) { mutableStateOf(settings.requirePin) }
     var pin by remember(settings.pin) { mutableStateOf(settings.pin) }
     var portText by remember(settings.port) { mutableStateOf(settings.port.toString()) }
+    var savedReports by remember { mutableStateOf(DiagnosticReporter.listSavedReports(context)) }
+    var viewingReport by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(settings.pin) {
         pin = settings.pin
@@ -435,9 +444,173 @@ fun SettingsScreen(
                         Text(stringResource(R.string.settings_open_wifi))
                     }
                 }
+            }
+
+            // Diagnostics & Saved Reports History
+            item {
+                SettingsCard {
+                    SectionHeader(
+                        title = stringResource(R.string.diag_section_title),
+                        icon = Icons.Rounded.BugReport,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.diag_version_label,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE,
+                        ),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val localIp = NetworkUtils.getLocalIpv4Address() ?: "sin-ip"
+                            val (report, _) = DiagnosticReporter.captureAndSave(
+                                context = context,
+                                appVersion = BuildConfig.VERSION_NAME,
+                                role = "Manual",
+                                targetInfo = "$localIp:$portText",
+                                lastError = "Reporte manual de diagnóstico",
+                            )
+                            savedReports = DiagnosticReporter.listSavedReports(context)
+                            DiagnosticReporter.copyToClipboard(context, report)
+                        },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_generate_report_button"),
+                    ) {
+                        Text(stringResource(R.string.diag_generate_report))
+                    }
+
+                    if (savedReports.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.diag_empty_history),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        savedReports.forEach { file: File ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = MaterialTheme.shapes.small,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = file.name.removePrefix("mirracast_diag_").removeSuffix(".txt"),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            val content = try {
+                                                file.readText()
+                                            } catch (_: Exception) {
+                                                ""
+                                            }
+                                            viewingReport = file.name to content
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.diag_view_action))
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val content = try {
+                                                file.readText()
+                                            } catch (_: Exception) {
+                                                ""
+                                            }
+                                            DiagnosticReporter.copyToClipboard(context, content)
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.diag_copy_report).substringBefore(" "))
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val content = try {
+                                                file.readText()
+                                            } catch (_: Exception) {
+                                                ""
+                                            }
+                                            DiagnosticReporter.openGitHubIssue(
+                                                context = context,
+                                                rawTitle = "Diagnóstico ${file.nameWithoutExtension}",
+                                                report = content,
+                                            )
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.diag_open_github))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    val activeReport = viewingReport
+    if (activeReport != null) {
+        AlertDialog(
+            onDismissRequest = { viewingReport = null },
+            title = {
+                Text(
+                    text = activeReport.first,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                )
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = activeReport.second,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        DiagnosticReporter.copyToClipboard(context, activeReport.second)
+                    },
+                ) {
+                    Text(stringResource(R.string.diag_copy_report))
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            DiagnosticReporter.openGitHubIssue(
+                                context = context,
+                                rawTitle = "Diagnóstico ${activeReport.first.removeSuffix(".txt")}",
+                                report = activeReport.second,
+                            )
+                        },
+                    ) {
+                        Text(stringResource(R.string.diag_open_github))
+                    }
+                    TextButton(onClick = { viewingReport = null }) {
+                        Text(stringResource(R.string.action_close))
+                    }
+                }
+            },
+        )
     }
 }
 

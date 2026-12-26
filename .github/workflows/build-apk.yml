@@ -71,13 +71,75 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Compute dynamic version and tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --tags --force
+
+          INPUT_TAG="${{ github.event.inputs.release_tag }}"
+          REF_NAME="${{ github.ref_name }}"
+          RUN_NUM="${{ github.run_number }}"
+
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_NAME="$REF_NAME"
+            SHOULD_TAG="false"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG_NAME="$INPUT_TAG"
+            SHOULD_TAG="false"
+          elif [ "${{ github.event_name }}" == "push" ]; then
+            TAG_NAME="v1.0.${RUN_NUM}"
+            while git rev-parse "$TAG_NAME" >/dev/null 2>&1; do
+              NUM=$((${TAG_NAME##*.} + 1))
+              TAG_NAME="v1.0.${NUM}"
+            done
+            SHOULD_TAG="true"
+          else
+            LATEST_TAG=$(git tag -l 'v1.0.*' --sort=-v:refname | head -n 1 || true)
+            NEXT_PATCH=$RUN_NUM
+            if [ -n "$LATEST_TAG" ]; then
+              LAST_NUM="${LATEST_TAG##*.}"
+              if [[ "$LAST_NUM" =~ ^[0-9]+$ ]] && [ "$LAST_NUM" -ge "$NEXT_PATCH" ]; then
+                NEXT_PATCH=$((LAST_NUM + 1))
+              fi
+            fi
+            TAG_NAME="v1.0.${NEXT_PATCH}"
+            SHOULD_TAG="false"
+          fi
+
+          VERSION_NAME="${TAG_NAME#v}"
+          PATCH_NUM="${VERSION_NAME##*.}"
+          if [[ "$PATCH_NUM" =~ ^[0-9]+$ ]] && [ "$PATCH_NUM" -gt "$RUN_NUM" ]; then
+            VERSION_CODE="$PATCH_NUM"
+          else
+            VERSION_CODE="$RUN_NUM"
+          fi
+          if [ "$VERSION_CODE" -lt 1 ]; then
+            VERSION_CODE=1
+          fi
+
+          echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "created_tag=$SHOULD_TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved VERSION_NAME=$VERSION_NAME VERSION_CODE=$VERSION_CODE TAG_NAME=$TAG_NAME"
+
       - name: Build Debug APK
         run: |
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.version.outputs.version_code }}"
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+              -PversionCode="$VERSION_CODE" \
+              -PversionName="$VERSION_NAME"
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleDebug --no-daemon --stacktrace \
+              -PversionCode="$VERSION_CODE" \
+              -PversionName="$VERSION_NAME"
           fi
 
       - name: Upload MirraCast APK artifact
@@ -87,29 +149,22 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Create auto version tag on push
-        id: auto_tag
-        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+      - name: Push auto version tag
+        if: steps.version.outputs.created_tag == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.version.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --tags --force
-          TAG_NAME="v1.0.${{ github.run_number }}"
-          while git rev-parse "$TAG_NAME" >/dev/null 2>&1; do
-            NUM=$((${TAG_NAME##*.} + 1))
-            TAG_NAME="v1.0.${NUM}"
-          done
           git tag "$TAG_NAME"
           git push origin "$TAG_NAME"
-          echo "tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Publish APK to GitHub Releases
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != '' || steps.auto_tag.outputs.tag != ''
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != '' || steps.version.outputs.created_tag == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ steps.auto_tag.outputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag) }}
+          TAG_NAME: ${{ steps.version.outputs.tag }}
         run: |
           APK_NAME="MirraCast-${TAG_NAME}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"

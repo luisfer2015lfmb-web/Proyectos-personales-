@@ -78,7 +78,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.BuildConfig
 import com.example.R
+import com.example.cast.DiagnosticReporter
 import com.example.cast.LocalNetworkPermissions
 import com.example.cast.NetworkUtils
 import com.example.data.CastSettings
@@ -327,38 +329,83 @@ fun SenderScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Text(
-                                        text = err.errorType.toSpanishMessage(err.targetName),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
                                     )
-                                    if (err.detail.isNotBlank()) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
                                         Text(
-                                            text = err.detail,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = err.errorType.toSpanishMessage(err.targetName),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                         )
+                                        if (err.detail.isNotBlank()) {
+                                            Text(
+                                                text = err.detail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = onDismissError,
+                                        modifier = Modifier.testTag("sender_dismiss_error_button"),
+                                    ) {
+                                        Text(stringResource(R.string.action_close))
                                     }
                                 }
-                                TextButton(
-                                    onClick = onDismissError,
-                                    modifier = Modifier.testTag("sender_dismiss_error_button"),
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(stringResource(R.string.action_close))
+                                    TextButton(
+                                        onClick = {
+                                            val lastError = err.detail.ifBlank { err.errorType.name }
+                                            val (report, _) = DiagnosticReporter.captureAndSave(
+                                                context = context,
+                                                appVersion = BuildConfig.VERSION_NAME,
+                                                role = "Emisor",
+                                                targetInfo = err.targetName.ifBlank { manualIp.ifBlank { "desconocido" } },
+                                                lastError = lastError,
+                                            )
+                                            DiagnosticReporter.copyToClipboard(context, report)
+                                        },
+                                        modifier = Modifier.testTag("sender_copy_report_button"),
+                                    ) {
+                                        Text(stringResource(R.string.diag_copy_report))
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            val lastError = err.detail.ifBlank { err.errorType.name }
+                                            val (report, _) = DiagnosticReporter.captureAndSave(
+                                                context = context,
+                                                appVersion = BuildConfig.VERSION_NAME,
+                                                role = "Emisor",
+                                                targetInfo = err.targetName.ifBlank { manualIp.ifBlank { "desconocido" } },
+                                                lastError = lastError,
+                                            )
+                                            DiagnosticReporter.openGitHubIssue(
+                                                context = context,
+                                                rawTitle = "Error al transmitir (${BuildConfig.VERSION_NAME})",
+                                                report = report,
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("sender_github_issue_button"),
+                                    ) {
+                                        Text(stringResource(R.string.diag_open_github))
+                                    }
                                 }
                             }
                         }

@@ -94,6 +94,7 @@ enum class CastError {
     STREAM_LOST,
     PORT_UNAVAILABLE,
     DECODER_FAILED,
+    ENCODER_FAILED,
 }
 
 @Immutable

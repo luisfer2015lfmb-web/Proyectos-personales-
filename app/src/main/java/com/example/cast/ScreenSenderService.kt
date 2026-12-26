@@ -20,6 +20,7 @@ import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -36,6 +37,7 @@ import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.example.BuildConfig
 import com.example.MainActivity
 import com.example.R
 import com.example.data.CastError
@@ -58,7 +60,6 @@ import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.Socket
-import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -225,6 +226,10 @@ class ScreenSenderService : Service() {
         try {
             val (rawW, rawH, densityDpi) = getDisplayMetricsInfo()
             val (initialW, initialH) = NetworkUtils.computeAlignedSize(rawW, rawH, shortEdge)
+            val localIp = NetworkUtils.getLocalIpv4Address() ?: "sin-ip"
+            DiagnosticReporter.logEvent(
+                "Sender conectando $localIp -> $targetHost:$targetPort (${initialW}x${initialH}@${targetFps}fps audio=$streamAudioEnabled)"
+            )
 
             currentSocket = Socket().apply {
                 tcpNoDelay = true
@@ -234,6 +239,7 @@ class ScreenSenderService : Service() {
                 soTimeout = 6000
             }
             socket = currentSocket
+            DiagnosticReporter.logEvent("TCP conectado a $targetHost:$targetPort")
 
             val out = DataOutputStream(BufferedOutputStream(currentSocket.getOutputStream(), 128 * 1024))
             val input = DataInputStream(BufferedInputStream(currentSocket.getInputStream(), 8 * 1024))
@@ -257,11 +263,13 @@ class ScreenSenderService : Service() {
                     MirraProtocol.STATUS_BUSY -> CastError.BUSY
                     else -> CastError.REJECTED
                 }
+                DiagnosticReporter.logEvent("Handshake rechazado status=$status en $targetHost:$targetPort")
                 CastSessionRepository.updateSenderState(SenderState.Error(err, targetName))
                 stopCasting()
                 stopSelf()
                 return
             }
+            DiagnosticReporter.logEvent("Handshake aceptado por $targetHost:$targetPort")
 
             currentSocket.soTimeout = 0 // non-blocking reader waits for PONG/control frames
             startControlReader(input)
@@ -340,8 +348,8 @@ class ScreenSenderService : Service() {
                             }
                         } else {
                             // Re-send SPS/PPS right before IDR if available for instant receiver recovery
-                            if (isKeyFrame && lastConfigBytes != null) {
-                                val cfg = lastConfigBytes!!
+                            val cfg = lastConfigBytes
+                            if (isKeyFrame && cfg != null) {
                                 synchronized(writeLock) {
                                     MirraProtocol.writePacket(out, MirraProtocol.PACKET_CONFIG, nowMs, cfg)
                                 }
@@ -383,21 +391,22 @@ class ScreenSenderService : Service() {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Streaming loop ended", e)
+            val formatted = formatCastError(targetHost, targetPort, e)
+            DiagnosticReporter.logEvent(formatted)
+            DiagnosticReporter.captureAndSave(
+                context = applicationContext,
+                appVersion = BuildConfig.VERSION_NAME,
+                role = "Emisor",
+                targetInfo = "$targetHost:$targetPort",
+                lastError = formatted,
+            )
             if (isStreaming.get()) {
-                val err = if (CastSessionRepository.senderState.value is SenderState.Connecting) {
-                    CastError.CONNECT_FAILED
-                } else {
-                    CastError.STREAM_LOST
+                val err = when {
+                    e is MediaCodec.CodecException -> CastError.ENCODER_FAILED
+                    CastSessionRepository.senderState.value is SenderState.Connecting -> CastError.CONNECT_FAILED
+                    else -> CastError.STREAM_LOST
                 }
-                val detail = when (e) {
-                    is SocketTimeoutException -> "Tiempo agotado en $targetHost:$targetPort (posible bloqueo de red local en Android 17 o aislamiento del router)."
-                    is ConnectException -> "Conexión rechazada en $targetHost:$targetPort (confirma el puerto y que el receptor esté activo)."
-                    is NoRouteToHostException -> "Sin ruta hacia $targetHost (verifica que ambos estén en la misma red Wi-Fi)."
-                    is SecurityException -> "Permiso de red local bloqueado por el sistema."
-                    else -> e.localizedMessage?.take(120).orEmpty()
-                }
-                CastSessionRepository.updateSenderState(SenderState.Error(err, targetName, detail))
+                CastSessionRepository.updateSenderState(SenderState.Error(err, targetName, formatted))
             }
         } finally {
             try {
@@ -415,53 +424,139 @@ class ScreenSenderService : Service() {
         height: Int,
         densityDpi: Int,
     ) {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, targetBitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 50_000L)
-            try {
-                setInteger(
-                    MediaFormat.KEY_PROFILE,
-                    MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+        val attempts: List<Pair<String, () -> MediaCodec>> = listOf(
+            "HW-LowLatency" to {
+                val format = buildVideoFormat(
+                    width = width,
+                    height = height,
+                    includeLowLatencyHints = true,
+                    includeProfile = true,
                 )
-            } catch (_: Exception) {
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
+                    configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                }
+            },
+            "HW-Compatible" to {
+                val format = buildVideoFormat(
+                    width = width,
+                    height = height,
+                    includeLowLatencyHints = false,
+                    includeProfile = false,
+                )
+                MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
+                    configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                }
+            },
+            "SW-Fallback" to {
+                val swName = findSoftwareAvcEncoderName()
+                    ?: throw IllegalStateException("No software AVC encoder available")
+                val format = buildVideoFormat(
+                    width = width,
+                    height = height,
+                    includeLowLatencyHints = false,
+                    includeProfile = false,
+                )
+                MediaCodec.createByCodecName(swName).apply {
+                    configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                }
+            },
+        )
+
+        var lastError: Throwable? = null
+        for ((label, createAndConfigure) in attempts) {
+            var candidateCodec: MediaCodec? = null
+            var candidateSurface: Surface? = null
+            try {
+                val c = createAndConfigure()
+                candidateCodec = c
+                val s = c.createInputSurface()
+                candidateSurface = s
+                c.start()
+
+                val vd = projection.createVirtualDisplay(
+                    "MirraCastDisplay",
+                    width,
+                    height,
+                    densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    s,
+                    null,
+                    null,
+                )
+                encoder = c
+                encoderInputSurface = s
+                virtualDisplay = vd
+                DiagnosticReporter.logEvent("Encoder iniciado ($label) ${width}x${height}@${targetFps}fps")
+                return
+            } catch (e: Exception) {
+                lastError = e
+                DiagnosticReporter.logEvent(
+                    "Encoder $label falló (${e::class.java.simpleName}: ${e.message})"
+                )
                 try {
-                    setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                    candidateCodec?.stop()
                 } catch (_: Exception) {
                 }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
-                    setInteger(MediaFormat.KEY_LATENCY, 0)
+                    candidateCodec?.release()
+                } catch (_: Exception) {
+                }
+                try {
+                    candidateSurface?.release()
                 } catch (_: Exception) {
                 }
             }
         }
+        throw lastError ?: IllegalStateException("Unable to start H.264 encoder")
+    }
 
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val surface = codec.createInputSurface()
-        codec.start()
+    private fun buildVideoFormat(
+        width: Int,
+        height: Int,
+        includeLowLatencyHints: Boolean,
+        includeProfile: Boolean,
+    ): MediaFormat {
+        return MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+            setInteger(MediaFormat.KEY_BIT_RATE, targetBitrateBps)
+            setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            if (includeLowLatencyHints) {
+                setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 50_000L)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setInteger(MediaFormat.KEY_LATENCY, 0)
+                }
+            }
+            if (includeProfile) {
+                setInteger(
+                    MediaFormat.KEY_PROFILE,
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+                )
+            }
+        }
+    }
 
-        val vd = projection.createVirtualDisplay(
-            "MirraCastDisplay",
-            width,
-            height,
-            densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            surface,
-            null,
-            null,
-        )
-
-        encoder = codec
-        encoderInputSurface = surface
-        virtualDisplay = vd
+    private fun findSoftwareAvcEncoderName(): String? {
+        return try {
+            val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            list.codecInfos.firstOrNull { info ->
+                if (!info.isEncoder) return@firstOrNull false
+                val supportsAvc = info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }
+                if (!supportsAvc) return@firstOrNull false
+                val name = info.name.lowercase()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    info.isSoftwareOnly
+                } else {
+                    name.startsWith("omx.google.") || name.startsWith("c2.android.")
+                }
+            }?.name
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun startControlReader(input: DataInputStream) {

@@ -231,6 +231,7 @@ fun CastError.toSpanishMessage(targetName: String = ""): String = when (this) {
     CastError.STREAM_LOST -> stringResource(R.string.sender_error_stream_lost)
     CastError.PORT_UNAVAILABLE -> stringResource(R.string.receiver_error_port)
     CastError.DECODER_FAILED -> stringResource(R.string.receiver_error_decoder)
+    CastError.ENCODER_FAILED -> stringResource(R.string.sender_error_encoder)
 }
 
 fun formatUptime(seconds: Long): String {

@@ -130,6 +130,7 @@ class ScreenReceiverEngine(context: Context) {
                 val localIp = NetworkUtils.getLocalIpv4Address()
                 nsdRegistered = false
                 nsdErrorCode = null
+                DiagnosticReporter.logEvent("Receiver escuchando en ${localIp ?: "sin-ip"}:$boundPort")
 
                 CastSessionRepository.updateReceiverState(
                     ReceiverState.Listening(
@@ -149,6 +150,9 @@ class ScreenReceiverEngine(context: Context) {
                     onRegistrationResult = { registered, errorCode ->
                         nsdRegistered = registered
                         nsdErrorCode = errorCode
+                        DiagnosticReporter.logEvent(
+                            if (registered) "Receiver NSD registrado" else "Receiver NSD error=$errorCode"
+                        )
                         if (isRunning.get() && clientSocket == null) {
                             CastSessionRepository.updateReceiverState(
                                 ReceiverState.Listening(
@@ -186,6 +190,7 @@ class ScreenReceiverEngine(context: Context) {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Receiver server error", e)
+                DiagnosticReporter.logEvent("Receiver server error: ${e::class.java.simpleName}: ${e.message}")
                 if (isRunning.get()) {
                     CastSessionRepository.updateReceiverState(ReceiverState.Error(CastError.PORT_UNAVAILABLE))
                 }
