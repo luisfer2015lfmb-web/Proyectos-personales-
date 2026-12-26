@@ -2,6 +2,14 @@
 
 Todas las mejoras y novedades relevantes de cada versión de **MirraCast**.
 
+## [v1.0.12] - 2026-12-26
+
+### Otros cambios
+- Delete public/assets/aistudio directory (acb501e)
+- Delete public/assets/aistudio/SVID_20261225_023648_1_9813af6d.mp4 (2dfd035)
+- docs: actualizar CHANGELOG para v1.0.10 [skip ci] (5a64ffb)
+
+---
 ## [v1.0.10] - 2026-12-26
 
 ### Otros cambios
